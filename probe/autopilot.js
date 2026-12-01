@@ -734,6 +734,7 @@
     var lastChange = now();
     var lastDraws = null;
     var lastDrawChange = now();
+    var drawWin = [];
     var sigSince = 0;
     var lastLook = null;
     var lastLookChange = now();
@@ -756,6 +757,12 @@
         lastDraws = draws;
         lastDrawChange = now();
       }
+      // Idle loops on a stopped board (a pulsing frame, a glow) move the draw count a little on a
+      // cycle, so it never holds exactly still. A count that stays inside a narrow band for
+      // quietBandMs (longer than quietMs, so win shows and free games do not pass) counts as still.
+      var bandMs = S.quietBandMs || 8000;
+      if (draws != null) drawWin.push([now(), draws]);
+      while (drawWin.length && now() - drawWin[0][0] > bandMs) drawWin.shift();
       // The spin button's own look and text; other buttons' texts (tips, hints) are not watched.
       var look = sb.sig + "|" + sb.btext;
       if (look !== lastLook) {
@@ -763,7 +770,13 @@
         lastLookChange = now();
       }
       // Spin button and draw calls both still for quietMs: the board has stopped.
-      var calm = now() - lastLookChange > (S.quietMs || 4000) && now() - lastDrawChange > (S.quietMs || 4000);
+      var drawsQuiet = now() - lastDrawChange > (S.quietMs || 4000);
+      if (!drawsQuiet && drawWin.length >= 8 && now() - drawWin[0][0] >= bandMs * 0.95) {
+        var dv = drawWin.map(function (x) { return x[1]; });
+        var lo = Math.min.apply(null, dv), hi = Math.max.apply(null, dv);
+        drawsQuiet = hi - lo <= Math.max(S.drawBand || 4, hi * (S.drawBandShare || 0.08));
+      }
+      var calm = now() - lastLookChange > (S.quietMs || 4000) && drawsQuiet;
       var newSig = st.spinIdleSigs && sb.sig != null && !st.spinIdleSigs[sb.sig];
       var newText = st.spinIdleTexts && sb.btext != null && !st.spinIdleTexts[sb.btext];
       if (sb.ready && (newSig || newText)) {
@@ -813,6 +826,8 @@
       // Free games keep changing the screen; only ask once it has been still for a while.
       var still = now() - lastChange > (S.stillMs || 15000);
       if (el > (S.maxMs || 120000) && (still || el > (S.hardMaxMs || 600000))) {
+        var near = nodeNear(sb.point);
+        log("settle-diag " + name + " ready=" + sb.ready + " sawBusy=" + sawBusy + " drawsBack=" + drawsBack + " calm=" + calm + " draws=" + draws + " idleDraws=" + st.idleDraws + " near=" + (near ? nameKey(near) + " i" + near.interactable : "none") + " spinName=" + st.spinName + " covered=" + covered() + " sinceDraw=" + (now() - lastDrawChange) + " sinceLook=" + (now() - lastLookChange));
         var rr = await ask("screen", name + " did not settle");
         if (rr && rr.click) click(rr.click.x, rr.click.y);
         break;
